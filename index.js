@@ -3,6 +3,7 @@ import fetch from "node-fetch"
 import qrcode from "qrcode"
 import fs from "fs"
 import path from "path"
+import { timingSafeEqual } from "node:crypto"
 import { Boom } from "@hapi/boom"
 
 import makeWASocket, {
@@ -13,6 +14,21 @@ import makeWASocket, {
 
 const app = express()
 app.use(express.json({ limit: "8mb" }))
+
+// Migração coordenada: exige o token quando configurado no ambiente.
+// Saúde pública e endpoints de mapa mantêm suas próprias regras.
+const rotasServico = new Set(["/connect", "/qr", "/status", "/send", "/logout"])
+app.use((req, res, next) => {
+    const token = process.env.CONNECTOR_SERVICE_TOKEN || ""
+    if (!rotasServico.has(req.path) || !token) return next()
+    const esperado = Buffer.from(token)
+    const recebido = Buffer.from(req.get("X-Connector-Service-Token") || "")
+    if (esperado.length !== recebido.length || !timingSafeEqual(esperado, recebido)) {
+        return res.status(401).json({ erro: "Não autorizado" })
+    }
+    return next()
+})
+
 
 /*
 ==========================================
